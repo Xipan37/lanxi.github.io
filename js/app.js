@@ -2969,17 +2969,33 @@ if (m.kind === "pat") {
       : '<div class="empty">还没有聊天图片<br><span class="hint">输入框左侧 🖼️ 可以发送图片</span></div>';
   }
 
-  function toggleStickerPanel(pane) {
-    if (el.stickerPanel.hidden) {
-      if (pane) $$(".ptab").forEach(t => t.classList.toggle("active", t.dataset.stk === pane));
-      el.emojiPane.hidden = pane === "custom" || pane === "image";
-      el.customPane.hidden = pane !== "custom";
-      el.imagePane.hidden = pane !== "image";
+  let stickerPane = "emoji";
+
+  function closeStickerPanel() {
+    el.stickerPanel.hidden = true;
+  }
+
+  function showStickerPane(pane) {
+    stickerPane = pane === "custom" || pane === "image" ? pane : "emoji";
+    $$(".ptab").forEach(t => t.classList.toggle("active", t.dataset.stk === stickerPane));
+    el.emojiPane.hidden = stickerPane !== "emoji";
+    el.customPane.hidden = stickerPane !== "custom";
+    el.imagePane.hidden = stickerPane !== "image";
+    try {
       renderStickerPanel();
-      el.stickerPanel.hidden = false;
-    } else {
-      el.stickerPanel.hidden = true;
+    } catch (e) {}
+    el.stickerPanel.hidden = false;
+    const body = el.stickerPanel.querySelector(".panel-body:not([hidden])");
+    if (body) body.scrollTop = 0;
+  }
+
+  function toggleStickerPanel(pane) {
+    if (pane) {
+      showStickerPane(pane);
+      return;
     }
+    if (el.stickerPanel.hidden) showStickerPane(stickerPane);
+    else closeStickerPanel();
   }
 
   function attachMedia(src, kind) {
@@ -2988,7 +3004,7 @@ if (m.kind === "pat") {
     el.attachImg.src = src;
     el.attachTxt.textContent = kind === "image" ? "图片将随消息发送" : "表情将随消息发送";
     el.attachBar.hidden = false;
-    toggleStickerPanel();
+    closeStickerPanel();
     el.input.focus();
   }
 
@@ -3057,7 +3073,7 @@ if (m.kind === "pat") {
       const t = ev.target.closest(sel);
       if (!t) return;
       target = t;
-      if (ev.cancelable) ev.preventDefault();
+      if (ev.cancelable && ev.type === "pointerdown") ev.preventDefault();
       clearTimeout(timer);
       timer = setTimeout(() => {
         target = null;
@@ -3569,7 +3585,7 @@ if (m.kind === "pat") {
       el.quoteBar.hidden = true;
     });
     $("#emojiSearch").addEventListener("input", renderStickerPanel);
-    $$(".ptab").forEach(t => t.addEventListener("click", () => toggleStickerPanel(t.dataset.stk)));
+    $$(".ptab").forEach(t => t.addEventListener("click", ev => { ev.preventDefault(); showStickerPane(t.dataset.stk); }));
     $$("[data-close]").forEach(b => b.addEventListener("click", () => ($("#" + b.dataset.close)).hidden = true));
     $("#btnAddEmoji").addEventListener("click", addEmojiFlow);
     $("#btnUploadSticker").addEventListener("click", uploadSticker);
@@ -3646,7 +3662,7 @@ if (m.kind === "pat") {
         return;
       }
       insertToInput(b.querySelector(".em").textContent);
-      toggleStickerPanel("emoji");
+      closeStickerPanel();
     });
     bindLongPress(el.emojiGrid, "[data-emoji]", "show-del");
     bindLongPress(el.customGrid, ".ci", "show-del");
