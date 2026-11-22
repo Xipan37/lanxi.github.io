@@ -189,7 +189,10 @@ const Store = (function () {
         answer: typeof q.answer === "number" ? q.answer : -1,
         comment: typeof q.comment === "string" ? q.comment : "",
         ts: q.ts || 0,
-        read: !!q.read
+        read: !!q.read,
+        replyMin: typeof q.replyMin === "number" && q.replyMin > 0 ? q.replyMin : 5,
+        replyMax: typeof q.replyMax === "number" && q.replyMax > 0 ? q.replyMax : 720,
+        skipChance: typeof q.skipChance === "number" ? Math.min(1, Math.max(0, q.skipChance)) : 0.12
       }));
     if (!Array.isArray(merged.moodLog)) merged.moodLog = [];
     if (!Array.isArray(merged.customStickers)) merged.customStickers = [];

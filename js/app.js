@@ -61,6 +61,7 @@
   let dateType = "anniv";
   let quizForm = null;
   let quizDraft = null;
+  let quizSettingsOpen = false;
   const atmPick = { opening: {}, pat: {} };
   const atmBatch = { opening: false, pat: false };
   let atmEdit = null;
@@ -630,20 +631,34 @@ if (m.kind === "pat") {
   function openQuiz() {
     quizForm = null;
     quizDraft = null;
+    quizSettingsOpen = false;
     markQuizRead();
     openModal("问卷", quizHTML());
   }
 
-  function numField(key, label, min, max, val) {
-    return (
-      '<div style="flex:1;min-width:110px"><div class="note" style="margin:0 0 4px">' + label + "</div>" +
-      '<input type="number" step="0.1" data-set="' + key + '" min="' + min + '" max="' + max + '" value="' + val + '"></div>'
-    );
+  function quizDefaults() {
+    const s = S();
+    const mn = clamp(Number(s.quizReplyMin) || 5, 0.1, 720);
+    const mx = clamp(Math.max(mn, Number(s.quizReplyMax) || 720), 0.1, 720);
+    const skip = s.quizSkipChance != null ? clamp(Number(s.quizSkipChance), 0, 1) : 0.12;
+    return { replyMin: mn, replyMax: mx, skipChance: skip };
   }
 
-  function quizWaitText() {
-    const mx = Math.round(S().quizReplyMax || 720);
-    return mx >= 60 ? Math.round(mx / 60) + " 小时" : mx + " 分钟";
+  function maxMinutesText(mx) {
+    const m = Number(mx);
+    const v = isFinite(m) && m > 0 ? m : 720;
+    if (v < 1) return Math.max(1, Math.round(v * 60)) + " 秒";
+    if (v >= 60) return Math.round(v / 60) + " 小时";
+    return Math.round(v * 10) / 10 + " 分钟";
+  }
+
+  function quizWaitText(q) {
+    return maxMinutesText(q && q.replyMax != null ? q.replyMax : S().quizReplyMax);
+  }
+
+  function quizSkipText(q) {
+    const raw = q && q.skipChance != null ? q.skipChance : S().quizSkipChance;
+    return Math.round((raw != null ? raw : 0.12) * 100) + "%";
   }
 
   function quizHTML() {
@@ -660,7 +675,7 @@ if (m.kind === "pat") {
         } else if (q.status === "skipped") {
           res = '<div class="qr-res bad">梦角弃答了 · ' + esc(q.comment || "这个问题我不回答") + "</div>";
         } else {
-          res = '<div class="qr-res wait">等待梦角选择…最长 ' + quizWaitText() + "</div>";
+          res = '<div class="qr-res wait">等待梦角选择…最长 ' + quizWaitText(q) + " · 弃答 " + quizSkipText(q) + "</div>";
         }
         const opts = q.options
           .map((o, i) => '<li class="' + (q.status === "answered" && i === q.answer ? "picked" : "") + '">' + esc(o) + "</li>")
@@ -681,16 +696,6 @@ if (m.kind === "pat") {
     const empty =
       '<div class="imp-empty"><div class="ie-emo">📋</div><b>还没有问卷</b><span>问梦角一个问题吧，它会随机选一个答案~</span></div>';
     return (
-      '<div class="card-box"><b>问卷设置</b>' +
-      '<div class="field"><label>作答等待时间（分钟，最长 720 分钟 = 12 小时，可填小数）</label><div class="pair">' +
-      numField("quizReplyMin", "最短", 0.1, 720, s.quizReplyMin) +
-      numField("quizReplyMax", "最长", 0.1, 720, s.quizReplyMax) +
-      "</div></div>" +
-      '<div class="field"><label>梦角弃答概率 <span class="val" data-for="quizSkipChance"></span></label>' +
-      '<div class="stepper"><button class="stp" data-stepkey="quizSkipChance" data-delta="-5">－</button>' +
-      '<input type="range" data-set="quizSkipChance" data-unit="pct" min="0" max="100" step="1" value="' + Math.round((s.quizSkipChance || 0) * 100) + '">' +
-      '<button class="stp" data-stepkey="quizSkipChance" data-delta="5">＋</button></div>' +
-      '<div class="note">命中时梦角会「弃答」，提醒会显示为红色。</div></div></div>' +
       '<div class="quiz-list">' + (items || empty) + "</div>" +
       '<div class="imp-bar">' +
       '<button class="btn ghost" data-act="quizClose" style="flex:0 0 96px">关闭</button>' +
@@ -717,14 +722,41 @@ if (m.kind === "pat") {
       '<input type="text" id="quizQ" maxlength="60" value="' + esc(d.question) + '" placeholder="例如：今天想吃什么？"></div>' +
       '<div class="field"><label>▦ 选项（2 ~ 8 个，数量由你决定）</label><div class="qopts">' + opts + "</div>" +
       '<button class="btn ghost block" data-act="quizOptAdd" style="margin-top:8px">＋ 添加选项</button></div>' +
+      '<div class="quiz-setline">' +
+      '<button class="btn tiny ghost" data-act="quizSettings">问卷设置（作答 / 弃答）</button>' +
+      '<span class="hint">最长 ' + maxMinutesText(d.replyMax) + " · 弃答 " + Math.round((d.skipChance != null ? d.skipChance : 0.12) * 100) + "%</span>" +
+      "</div>" +
       "</div>" +
       '<button class="btn primary block" data-act="quizSave">✓ 提交问卷</button>' +
-      '<div class="note" style="margin-top:8px">提交后梦角会在设定时间内随机选一个选项，也有概率弃答。</div>'
+      '<div class="note" style="margin-top:8px">提交后梦角会在设定时间内随机选一个选项，也有概率弃答。设置只对这份问卷生效。</div>'
+    );
+  }
+
+  function quizSettingsHTML() {
+    const d = quizDraft;
+    const pct = Math.round((d.skipChance != null ? d.skipChance : 0.12) * 100);
+    return (
+      '<div class="row" style="margin-bottom:10px">' +
+      '<button class="btn tiny ghost" data-act="quizSettingsBack">← 返回</button>' +
+      '<b style="font-size:16px">问卷设置</b></div>' +
+      '<div class="card-box">' +
+      '<div class="field"><label>作答等待时间（分钟，最长 720 分钟 = 12 小时，可填小数）</label><div class="pair">' +
+      '<div style="flex:1;min-width:110px"><div class="note" style="margin:0 0 4px">最短</div>' +
+      '<input type="number" id="qsMin" step="0.1" min="0.1" max="720" value="' + d.replyMin + '"></div>' +
+      '<div style="flex:1;min-width:110px"><div class="note" style="margin:0 0 4px">最长</div>' +
+      '<input type="number" id="qsMax" step="0.1" min="0.1" max="720" value="' + d.replyMax + '"></div>' +
+      "</div></div>" +
+      '<div class="field"><label>梦角弃答概率 <span id="qsSkipVal">' + pct + "%</span></label>" +
+      '<input type="range" id="qsSkip" min="0" max="100" step="1" value="' + pct + '">' +
+      '<div class="note">命中时梦角会「弃答」，提醒会显示为红色。</div></div>' +
+      "</div>" +
+      '<button class="btn primary block" data-act="quizSettingsSave">✓ 保存</button>' +
+      '<div class="note" style="margin-top:8px">这些设置只对当前这份问卷生效。</div>'
     );
   }
 
   function renderQuiz() {
-    openModal("问卷", quizHTML());
+    openModal("问卷", quizSettingsOpen ? quizSettingsHTML() : quizHTML());
     syncSettingUI();
     bindSteppers();
   }
@@ -743,6 +775,10 @@ if (m.kind === "pat") {
       toast("至少要有 2 个选项");
       return;
     }
+    const d = quizDraft || quizDefaults();
+    const replyMin = clamp(Number(d.replyMin) || 5, 0.1, 720);
+    const replyMax = clamp(Math.max(replyMin, Number(d.replyMax) || 720), 0.1, 720);
+    const skipChance = clamp(d.skipChance != null ? Number(d.skipChance) : 0.12, 0, 1);
     const quiz = {
       id: uid(),
       question: q,
@@ -752,21 +788,25 @@ if (m.kind === "pat") {
       answer: -1,
       comment: "",
       ts: 0,
-      read: true
+      read: true,
+      replyMin: replyMin,
+      replyMax: replyMax,
+      skipChance: skipChance
     };
     state.quizzes.push(quiz);
     scheduleQuizAnswer(quiz);
     persist();
     quizForm = null;
+    quizSettingsOpen = false;
     quizDraft = null;
     renderQuiz();
-    toast("问卷已送出，梦角会在 " + quizWaitText() + " 内选择");
+    toast("问卷已送出，梦角会在 " + quizWaitText(quiz) + " 内选择");
   }
 
   function scheduleQuizAnswer(q) {
-    const s = S();
-    const mn = Math.max(0.1, s.quizReplyMin || 5);
-    const mx = Math.max(mn, s.quizReplyMax || 720);
+    const def = quizDefaults();
+    const mn = clamp(Number(q.replyMin) || def.replyMin, 0.1, 720);
+    const mx = clamp(Math.max(mn, Number(q.replyMax) || def.replyMax), 0.1, 720);
     const wait = randInt(Math.round(mn * 60), Math.round(mx * 60)) * 1000;
     state.timers.quizReplies = state.timers.quizReplies || {};
     state.timers.quizReplies[q.id] = Date.now() + wait;
@@ -790,7 +830,7 @@ if (m.kind === "pat") {
     const q = (state.quizzes || []).filter(x => x.id === id)[0];
     if (!q || q.status !== "pending") return;
     const s = S();
-    const skip = Math.random() < (s.quizSkipChance != null ? s.quizSkipChance : 0.12);
+    const skip = Math.random() < (q.skipChance != null ? q.skipChance : s.quizSkipChance != null ? s.quizSkipChance : 0.12);
     q.ts = Date.now();
     q.read = false;
     if (skip) {
@@ -3797,6 +3837,11 @@ if (m.kind === "pat") {
         renderCardList();
         return;
       }
+      if (ev.target.id === "qsSkip") {
+        const v = $("#qsSkipVal");
+        if (v) v.textContent = ev.target.value + "%";
+        return;
+      }
       const s = ev.target.closest("[data-set]");
       if (s) {
         onSettingInput(s);
@@ -4711,12 +4756,36 @@ if (m.kind === "pat") {
       closeModal();
     } else if (a === "quizAdd") {
       quizForm = true;
-      quizDraft = { question: "", options: ["", ""] };
+      quizSettingsOpen = false;
+      quizDraft = Object.assign({ question: "", options: ["", ""] }, quizDefaults());
       renderQuiz();
     } else if (a === "quizBack") {
       quizForm = null;
+      quizSettingsOpen = false;
       quizDraft = null;
       renderQuiz();
+    } else if (a === "quizSettings") {
+      const vals = $$("#modalBody [data-qopt]").map(i => i.value);
+      quizDraft = Object.assign({}, quizDraft, {
+        question: ($("#quizQ") ? $("#quizQ").value : "").trim(),
+        options: vals.length ? vals : quizDraft.options
+      });
+      quizSettingsOpen = true;
+      renderQuiz();
+    } else if (a === "quizSettingsBack") {
+      quizSettingsOpen = false;
+      renderQuiz();
+    } else if (a === "quizSettingsSave") {
+      const mnEl = $("#qsMin");
+      const mxEl = $("#qsMax");
+      const skEl = $("#qsSkip");
+      const mn = clamp(Number(mnEl ? mnEl.value : quizDraft.replyMin) || 5, 0.1, 720);
+      const mx = clamp(Math.max(mn, Number(mxEl ? mxEl.value : quizDraft.replyMax) || 720), 0.1, 720);
+      const skip = clamp((skEl ? Number(skEl.value) : Math.round(quizDraft.skipChance * 100)) / 100, 0, 1);
+      quizDraft = Object.assign({}, quizDraft, { replyMin: mn, replyMax: mx, skipChance: skip });
+      quizSettingsOpen = false;
+      renderQuiz();
+      toast("问卷设置已保存");
     } else if (a === "quizOptAdd") {
       const inputs = $$("#modalBody [data-qopt]");
       const vals = inputs.map(i => i.value);
@@ -4725,7 +4794,7 @@ if (m.kind === "pat") {
         return;
       }
       vals.push("");
-      quizDraft = { question: ($("#quizQ") ? $("#quizQ").value : "").trim(), options: vals };
+      quizDraft = Object.assign({}, quizDraft, { question: ($("#quizQ") ? $("#quizQ").value : "").trim(), options: vals });
       renderQuiz();
     } else if (a === "quizOptDel") {
       const idx = Number(act.dataset.opt);
@@ -4737,7 +4806,7 @@ if (m.kind === "pat") {
         return;
       }
       vals.splice(idx, 1);
-      quizDraft = { question: q, options: vals };
+      quizDraft = Object.assign({}, quizDraft, { question: q, options: vals });
       renderQuiz();
     } else if (a === "quizSave") {
       saveQuiz();
