@@ -134,6 +134,11 @@ img.avatar{object-fit:cover;display:block}
 .msg.me .bubble.glass{background:rgba(255,255,255,.66);color:var(--text)}
 .bubble.sticker{background:transparent;box-shadow:none;padding:4px}
 .bubble.sticker img{max-width:min(58vw,240px);max-height:min(52vh,300px);border-radius:12px;display:block;object-fit:contain}
+.bubble.media-with-text{padding:10px 12px 12px}
+.bubble.media-with-text .msg-text{white-space:pre-wrap;margin-bottom:8px}
+.bubble .media-img{max-width:min(58vw,240px);max-height:min(52vh,300px);border-radius:12px;display:block;object-fit:contain}
+.msg.me .bubble .media-img{margin-left:auto}
+.bubble:not(.media-with-text) .media-img{margin-top:6px}
 .bubble.flash{animation:flash 1.4s}
 @keyframes flash{0%,100%{box-shadow:var(--shadow)}30%{box-shadow:0 0 0 3px var(--primary)}}
 .meta{

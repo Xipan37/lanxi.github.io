@@ -307,12 +307,17 @@ if (m.kind === "pat") {
           '<div class="quote-box"><span class="qn">' + esc(m.quote.name || "") + '</span><span class="qt">' +
           esc(m.quote.text || "（内容已删除）") + "</span></div>";
       }
-      if (m.kind === "sticker" || m.kind === "image") inner += '<img src="' + esc(m.img) + '" alt="" />';
-      else if (m.kind === "emoji") inner += '<span style="font-size:2.3em;line-height:1.2">' + esc(m.text) + "</span>";
+      const hasText = !!(m.text && String(m.text).trim());
+      if (m.kind === "sticker" || m.kind === "image") {
+        if (hasText) inner += '<div class="msg-text">' + renderText(m.text) + "</div>";
+        inner += '<img class="media-img" src="' + esc(m.img) + '" alt="" />';
+      } else if (m.kind === "emoji") inner += '<span style="font-size:2.3em;line-height:1.2">' + esc(m.text) + "</span>";
       else inner += renderText(m.text);
       body = "<div>" + inner + "</div>";
     }
-    const bubbleCls = "bubble" + styleCls + (m.kind === "sticker" || m.kind === "image" ? " sticker" : "");
+    const isMedia = m.kind === "sticker" || m.kind === "image";
+    const hasMediaText = isMedia && !!(m.text && String(m.text).trim());
+    const bubbleCls = "bubble" + styleCls + (isMedia ? (hasMediaText ? " media-with-text" : " sticker") : "");
     const parts = [];
     if (timeText) parts.push("<span>" + esc(timeText) + "</span>");
     if (m.role === "me" && !m.recalled) parts.push('<span class="tick">' + (isRead(m) ? "✓✓" : "✓") + "</span>");
@@ -1096,8 +1101,11 @@ if (m.kind === "pat") {
   function aiSend(text, kind, stickerSrc) {
     if (kind === "sticker") {
       const src = stickerSrc || (state.customStickers.length && Math.random() < 0.35 ? pickOne(state.customStickers).src : null);
-      if (src) pushMsg({ role: "ai", kind: "sticker", img: src, text: "" });
-      else pushMsg({ role: "ai", kind: "emoji", text: randomEmoji() });
+      if (src) pushMsg({ role: "ai", kind: "sticker", img: src, text: text || "" });
+      else if (text) {
+        pushMsg({ role: "ai", kind: "text", text: text });
+        pushMsg({ role: "ai", kind: "emoji", text: randomEmoji() });
+      } else pushMsg({ role: "ai", kind: "emoji", text: randomEmoji() });
     } else {
       pushMsg({ role: "ai", kind: "text", text: text });
     }
@@ -1114,12 +1122,15 @@ if (m.kind === "pat") {
     const quote = lastUserText();
     const msg = { role: "ai", kind: "text", text: buildAiText() };
     if (quote && Math.random() < s.quoteChance) msg.quote = { role: "me", name: state.user.name, text: quote };
+    let fused = false;
+    if (Math.random() < s.stickerChance && state.customStickers.length) {
+      msg.kind = "sticker";
+      msg.img = pickOne(state.customStickers).src;
+      fused = true;
+    }
     aiSendMsg(msg);
-    if (Math.random() < s.stickerChance) {
-      setTimeout(() => {
-        if (state.customStickers.length && Math.random() < 0.3) aiSend("", "sticker");
-        else aiSend(randomEmoji(), "emoji");
-      }, randInt(600, 1800));
+    if (!fused && Math.random() < s.stickerChance) {
+      setTimeout(() => aiSend(randomEmoji(), "emoji"), randInt(600, 1800));
     }
     if (Math.random() < s.patChance) setTimeout(() => aiPat(false), randInt(1500, 6000));
   }
