@@ -1381,13 +1381,82 @@ if (m.kind === "pat") {
     renderCardList();
   }
 
-  function exportCards() {
-    const blob = new Blob([state.cards.join("\n")], { type: "text/plain;charset=utf-8" });
+  let cardExportFormat = "txt";
+  let cardExportGrouped = true;
+
+  function downloadText(filename, text, mime) {
+    const blob = new Blob([text], { type: mime || "text/plain;charset=utf-8" });
     const a = document.createElement("a");
     a.href = URL.createObjectURL(blob);
-    a.download = "字卡库.txt";
+    a.download = filename;
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 3000);
+  }
+
+  function cardGroupsData() {
+    return state.groups
+      .map(g => ({
+        name: g.name,
+        cards: state.cards.filter(c => (c.group || "none") === g.id).map(cardText)
+      }))
+      .filter(g => g.cards.length);
+  }
+
+  function buildCardsTxt(grouped) {
+    if (!grouped) return state.cards.map(cardText).join("\r\n");
+    const groups = cardGroupsData();
+    const lines = [];
+    groups.forEach(g => {
+      lines.push("[" + g.name + "]");
+      g.cards.forEach(t => lines.push(t));
+    });
+    return lines.join("\r\n");
+  }
+
+  function buildCardsJson(grouped) {
+    const data = {
+      app: "字卡传讯",
+      type: "cards",
+      version: 1,
+      exportedAt: new Date().toISOString(),
+      total: state.cards.length
+    };
+    if (grouped) data.groups = cardGroupsData();
+    else data.cards = state.cards.map(cardText);
+    return JSON.stringify(data, null, 2);
+  }
+
+  function exportCards(fmt, grouped) {
+    const format = fmt === "json" ? "json" : "txt";
+    if (!state.cards.length) {
+      toast("字卡库是空的，先加几张吧");
+      return 0;
+    }
+    const text = format === "json" ? buildCardsJson(grouped !== false) : buildCardsTxt(grouped !== false);
+    downloadText(format === "json" ? "字卡库.json" : "字卡库.txt", text, format === "json" ? "application/json;charset=utf-8" : "text/plain;charset=utf-8");
+    toast("已导出 " + state.cards.length + " 张字卡 · " + format.toUpperCase());
+    return state.cards.length;
+  }
+
+  function cardExportHTML() {
+    const fmt = cardExportFormat;
+    return (
+      '<div class="card-box">' +
+      '<div class="field"><label>导出格式</label><div class="grp-pick">' +
+      '<button class="' + (fmt === "txt" ? "on" : "") + '" data-act="cardExportFmt" data-fmt="txt">TXT 文本</button>' +
+      '<button class="' + (fmt === "json" ? "on" : "") + '" data-act="cardExportFmt" data-fmt="json">JSON 数据</button>' +
+      "</div></div>" +
+      '<div class="row"><label>包含分组</label><span class="switch"><input type="checkbox" id="ceGrouped"' + (cardExportGrouped ? " checked" : "") + "><i></i></span></div>" +
+      '<div class="note">' +
+      (fmt === "txt"
+        ? "TXT：一行一张字卡；包含分组时用 [分组名] 分段，重新导入能自动还原分组。"
+        : "JSON：保留分组结构，重新导入时同名分组会自动合并。") +
+      "</div>" +
+      '<div class="note">当前字卡库共 ' + state.cards.length + " 张 · " + state.groups.length + " 个分组</div>" +
+      "</div>" +
+      '<button class="btn primary block" data-act="cardExportDo">导出 ' + (fmt === "txt" ? "TXT" : "JSON") + "</button>" +
+      '<div class="list-tools" style="margin-top:10px"><button class="btn tiny ghost" data-act="cardExportBack">返回字卡库</button></div>'
+    );
   }
 
   /* ===================== 字卡文件导入 ===================== */
@@ -1921,7 +1990,7 @@ if (m.kind === "pat") {
       '<button class="btn tiny" data-act="importFile">导入文件</button>' +
       '<button class="btn tiny" data-act="importAdd">导入添加（去重）</button>' +
       '<button class="btn tiny ghost" data-act="importReplace">覆盖导入</button>' +
-      '<button class="btn tiny ghost" data-act="exportCards">导出为 txt</button>' +
+      '<button class="btn tiny ghost" data-act="exportCards">导出字卡</button>' +
       '<button class="btn tiny ghost" data-act="clearCards">清空</button>' +
       '<button class="btn tiny ghost" data-act="resetCards">恢复默认</button>' +
       "</div>" +
@@ -4500,7 +4569,21 @@ if (m.kind === "pat") {
       }, 260);
       syncSettingUI();
     } else if (a === "exportCards") {
-      exportCards();
+      cardExportFormat = "txt";
+      cardExportGrouped = true;
+      openModal("导出字卡", cardExportHTML());
+    } else if (a === "cardExportFmt") {
+      const cb = $("#ceGrouped");
+      if (cb) cardExportGrouped = cb.checked;
+      cardExportFormat = act.dataset.fmt === "json" ? "json" : "txt";
+      openModal("导出字卡", cardExportHTML());
+    } else if (a === "cardExportDo") {
+      const cb = $("#ceGrouped");
+      if (cb) cardExportGrouped = cb.checked;
+      const n = exportCards(cardExportFormat, cardExportGrouped);
+      if (n) openSettings("cards");
+    } else if (a === "cardExportBack") {
+      openSettings("cards");
     } else if (a === "clearCards") {
       if (!confirm("清空字卡库？（会保留至少一条，否则使用默认库）")) return;
       state.cards = [];
